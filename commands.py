@@ -5,6 +5,7 @@ handle(text) returns a short reply, or None when the text is not a command
 """
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -217,11 +218,24 @@ def handle(text):
         return youtube(m.group(1))
 
     # Downloads
+    if re.fullmatch(r"open (?:the |my )?downloads(?: folder)?", t):
+        if not shutil.which("xdg-open"):
+            raise Failed("xdg-open is not installed.")
+        run("xdg-open", DOWNLOADS, wait=False)
+        return "Opening Downloads."
     if re.search(r"download (this|the) (video|page|song)|download this", t):
         url = current_url()
         if not url:
             raise Failed("Couldn't read the link from the browser. Keep the browser in front.")
         download(url); return "Downloading it to your Downloads folder."
+
+    # Lock screen
+    if re.fullmatch(r"lock(?: (?:the|my))? screen", t):
+        if shutil.which("xflock4"):
+            run("xflock4", wait=False); return "Locking the screen."
+        if shutil.which("loginctl"):
+            run("loginctl", "lock-session", wait=False); return "Locking the screen."
+        raise Failed("No screen locker found (install xflock4 or loginctl).")
 
     # Web search
     m = re.fullmatch(r"(?:search|google|look up)(?: for)? (.+)", t)
