@@ -64,6 +64,14 @@ settings = "xfce4-settings-manager"
 clock_offset_from_right = 78
 
 # ---------------------------------------------------------------------------
+# SOUNDS: the small tick, done, fail and alarm tones. Turn them off (for meetings, say)
+# or change how loud they are. The island still shows everything.
+# ---------------------------------------------------------------------------
+[sounds]
+enabled = true                  # false = silent
+volume = 0.10                   # 0.0 to 1.0; the alarm is always a bit louder than the others
+
+# ---------------------------------------------------------------------------
 # ROUTINES: say "hey, <phrase>" to run one. Copy a block to add your own.
 #   say           phrases that start it
 #   open_urls     tabs to open (one new browser window)

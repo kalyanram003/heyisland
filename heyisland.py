@@ -68,7 +68,7 @@ class HeyIsland:
         self.tick = self._tone([1200], 0.05)
         self.done = self._tone([1000, 1500], 0.05)
         self.fail = self._tone([330], 0.14)
-        self.alarm = self._tone([880, 0, 880, 0, 1320], 0.12, vol=0.22)
+        self.alarm = self._tone([880, 0, 880, 0, 1320], 0.12)
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.island_proc = subprocess.Popen(["/usr/bin/python3", str(HERE / "island.py")],
                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -77,7 +77,8 @@ class HeyIsland:
         log("ready" + ("" if self.brain.key else " (no GROQ_API_KEY: commands only)"))
 
     # ---------- output ----------
-    def _tone(self, freqs, dur, vol=0.10, rate=22050):
+    def _tone(self, freqs, dur, vol=1.0, rate=22050):
+        """A tone at full scale; sound() sets the loudness from [sounds] volume each time it plays."""
         parts = []
         for f in freqs:
             t = np.arange(int(rate * dur)) / rate
@@ -85,8 +86,14 @@ class HeyIsland:
         return np.concatenate(parts).astype(np.float32), rate
 
     def sound(self, tone):
+        """Play a tone at the [sounds] volume, or stay silent. Read each time, so a change works at once."""
+        cfg = settings.sound_settings()
+        gain = settings.sound_gain(cfg["volume"], alarm=tone is self.alarm)
+        if not cfg["enabled"] or gain <= 0:
+            return
+        samples, rate = tone
         try:
-            sd.play(*tone)
+            sd.play(samples * gain, rate)
         except sd.PortAudioError:
             pass
 

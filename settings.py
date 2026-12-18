@@ -9,6 +9,7 @@ Keys are read, in order, from:
   3. any extra file listed in config.toml -> [secrets] extra_env_files
      (for example another app's .env file)
 """
+import math
 import os
 import shutil
 import tomllib
@@ -70,6 +71,34 @@ def secret(name, cfg=None):
         if value:
             return value
     return None
+
+
+SOUND_DEFAULTS = {"enabled": True, "volume": 0.10}
+ALARM_BOOST = 2.2          # the alarm is this much louder than the other sounds (it used to be 0.22 vs 0.10)
+
+
+def sound_settings(cfg=None):
+    """The [sounds] options as {"enabled": bool, "volume": 0.0-1.0}.
+    Anything missing or odd falls back to the default, so a typo never makes HeyIsland loud or crash."""
+    if cfg is None:
+        try:
+            cfg = load_config()
+        except (OSError, tomllib.TOMLDecodeError):
+            cfg = {}
+    section = cfg.get("sounds", {})
+    section = section if isinstance(section, dict) else {}
+    on = section.get("enabled", SOUND_DEFAULTS["enabled"])
+    volume = section.get("volume", SOUND_DEFAULTS["volume"])
+    if not isinstance(on, bool):
+        on = SOUND_DEFAULTS["enabled"]
+    if isinstance(volume, bool) or not isinstance(volume, (int, float)) or not math.isfinite(volume):
+        volume = SOUND_DEFAULTS["volume"]
+    return {"enabled": on, "volume": min(1.0, max(0.0, float(volume)))}
+
+
+def sound_gain(volume, alarm=False):
+    """How much to scale a tone: the alarm gets a boost, and nothing goes past full volume."""
+    return min(1.0, volume * ALARM_BOOST) if alarm else volume
 
 
 def enabled():
