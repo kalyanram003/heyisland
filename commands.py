@@ -5,6 +5,7 @@ handle(text) returns a short reply, or None when the text is not a command
 """
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -161,6 +162,13 @@ def handle(text):
         raise Failed("")        # only the wake phrase was heard
 
     # Media
+    if re.fullmatch(r"what(?:'s|s| is) playing(?: now)?", t):
+        if not shutil.which("playerctl"):
+            raise Failed("playerctl is not installed.")
+        info = run("playerctl", "metadata", "--format", "{{title}} - {{artist}}").strip(" -")
+        if not info:
+            raise Failed("Nothing is playing right now.")
+        return info
     if re.fullmatch(r"(pause|stop)( (the )?(video|music|song|movie|it|playback))?", t):
         run("playerctl", "pause"); return "Paused."
     if re.fullmatch(r"(play|resume|continue)( (the )?(video|music|song|movie|it|playback))?", t):
@@ -208,6 +216,12 @@ def handle(text):
     for pat, k, reply in keymap:
         if re.fullmatch(pat, t):
             key(k); return reply
+    if re.fullmatch(r"(?:minimi[sz]e all(?: windows)?|show(?: the)? desktop)", t):
+        if shutil.which("wmctrl"):
+            run("wmctrl", "-k", "on"); return "Showing desktop."
+        if shutil.which("xdotool"):
+            key("super+d"); return "Showing desktop."
+        raise Failed("wmctrl or xdotool is needed to show the desktop.")
 
     # YouTube
     m = re.fullmatch(r"(?:play|put on|search) (.+?) on youtube", t) or \

@@ -49,3 +49,32 @@ def test_questions_are_not_commands(calls, question):
 def test_bare_wake_phrase_is_a_quiet_failure():
     with pytest.raises(commands.Failed, match="^$"):
         commands.handle("hey jarvis")
+
+
+def test_whats_playing(monkeypatch):
+    monkeypatch.setattr(commands.shutil, "which", lambda name: "/usr/bin/playerctl" if name == "playerctl" else None)
+    monkeypatch.setattr(commands, "run", lambda *a, **k: "Clair de Lune - Debussy" if a[:2] == ("playerctl", "metadata") else "")
+    assert commands.handle("hey jarvis, what's playing") == "Clair de Lune - Debussy"
+
+
+def test_whats_playing_nothing_or_missing_tool(monkeypatch):
+    monkeypatch.setattr(commands.shutil, "which", lambda _name: None)
+    with pytest.raises(commands.Failed, match="playerctl is not installed"):
+        commands.handle("what's playing")
+
+    monkeypatch.setattr(commands.shutil, "which", lambda _name: "/usr/bin/playerctl")
+    monkeypatch.setattr(commands, "run", lambda *a, **k: "")
+    with pytest.raises(commands.Failed, match="Nothing is playing"):
+        commands.handle("what's playing")
+
+
+def test_minimise_all(calls, monkeypatch):
+    monkeypatch.setattr(commands.shutil, "which", lambda name: "/usr/bin/wmctrl" if name == "wmctrl" else None)
+    assert commands.handle("hey island, minimise all") == "Showing desktop."
+    assert calls == [("wmctrl", "-k", "on")]
+
+
+def test_minimise_all_missing_tool(monkeypatch):
+    monkeypatch.setattr(commands.shutil, "which", lambda _name: None)
+    with pytest.raises(commands.Failed, match="wmctrl or xdotool"):
+        commands.handle("minimize all")
