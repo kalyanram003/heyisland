@@ -1,0 +1,13 @@
+[Unit]
+Description=HeyIsland voice assistant tray
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 __HEYISLAND_DIR__/toggle.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

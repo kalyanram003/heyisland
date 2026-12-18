@@ -65,6 +65,12 @@ git clone https://github.com/kalyanram003/heyisland.git ~/heyisland
 cd ~/heyisland && ./install.sh
 ```
 
+To run HeyIsland as a **systemd user service** instead of XDG autostart (restarts on failure and keeps logs in `journalctl --user -u heyisland`):
+
+```sh
+./install.sh --systemd
+```
+
 The installer creates a Python 3.12 environment (it uses [uv](https://docs.astral.sh/uv/) if you have it), downloads the speech models (about 650 MB), adds **HeyIsland to your app menu** with its icon, starts the tray icon at login and binds **Super+J** to turn HeyIsland on or off.
 
 Then open **HeyIsland** from your app menu. **Home** shows a **Get started** list, with a button for each step:
