@@ -1,3 +1,4 @@
+from datetime import datetime as _dt
 import json
 import time
 import tomllib
@@ -70,6 +71,32 @@ def test_number_words(words, value):
 
 def test_clock_time_is_in_the_future():
     assert F.Features._clock("5:30 pm") > time.time()
+
+
+@pytest.mark.parametrize("phrase, expected_dt, expected_what", [
+    ("remind me tomorrow at 9 to call the bank", _dt(2026, 5, 13, 9, 0), "call the bank"),
+    ("remind me at noon to eat", _dt(2026, 5, 12, 12, 0), "eat"),
+    ("remind me in an hour and a half", _dt(2026, 5, 12, 11, 30), "Timer"),
+    ("remind me on Friday at 6 pm to call mom", _dt(2026, 5, 15, 18, 0), "call mom"),
+    ("set a timer for 1 minute 30 seconds", _dt(2026, 5, 12, 10, 1, 30), "Timer"),
+])
+def test_reminder_phrases(feat, monkeypatch, phrase, expected_dt, expected_what):
+    frozen_now = _dt(2026, 5, 12, 10, 0, 0)  # Tuesday 10:00 AM
+
+    class _FrozenDateTime(_dt):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen_now
+
+    monkeypatch.setattr(F, "datetime", _FrozenDateTime)
+    monkeypatch.setattr(F.time, "time", frozen_now.timestamp)
+
+    reply = feat.handle(phrase, "KEY")
+    assert reply is not None
+    assert reply.endswith(expected_what)
+    (item,) = feat._load()
+    assert item["what"] == expected_what
+    assert item["at"] == pytest.approx(expected_dt.timestamp())
 
 
 def test_notes_round_trip(feat):

@@ -354,6 +354,16 @@ class Features:
         return ("failed: " + lines[-1][:80]) if lines else f"failed (exit {code})"
 
     # ------------------------------------------------------------------ reminders
+    _WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
+    _UNIT_RE = re.compile(
+        r"(?:(?:and|,)\s+)*(?P<n>.+?)\s+(?P<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?)(?P<half>\s+and\s+a\s+half)?(?=\s|$|,)"
+    )
+
+    @staticmethod
+    def _fmt_time(ts):
+        dt = datetime.fromtimestamp(ts)
+        return f"{dt.hour % 12 or 12}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+
     def reminders(self, t, raw):
         if re.fullmatch(r"(cancel|clear|delete|stop) (all )?(the |my )?(timers?|reminders?|alarms?)", t):
             n = len(self._load())
@@ -363,30 +373,54 @@ class Features:
             items = sorted(self._load(), key=lambda r: r["at"])
             if not items:
                 return "No reminders."
-            lines = [f"{datetime.fromtimestamp(r['at']).strftime('%-I:%M %p')}  {r['what']}" for r in items[:6]]
+            lines = [f"{self._fmt_time(r['at'])}  {r['what']}" for r in items[:6]]
             self.island("answer", title="Reminders", text="\n".join(lines))
             return ASYNC
-        m = re.fullmatch(r"(?:set )?(?:a )?timer (?:for )?(?P<n>.+?) (?P<unit>seconds?|minutes?|mins?|hours?)(?: for (?P<what>.+))?", t) or \
-            re.fullmatch(r"remind me (?:to (?P<what>.+?) )?in (?P<n>.+?) (?P<unit>seconds?|minutes?|mins?|hours?)(?: to (?P<what2>.+))?", t)
+        m = re.fullmatch(r"(?:set )?(?:a )?timer (?:for )?(?P<dur>.+?)(?: for (?P<what>.+))?", t) or \
+            re.fullmatch(r"remind me (?:to (?P<what>.+?) )?in (?P<dur>.+?)(?: to (?P<what2>.+))?", t)
         if m:
-            n = self._number(m.group("n"))
-            if n is None:
+            secs = self._duration_secs(m.group("dur"))
+            if secs is None:
                 raise Failed("Didn't catch how long.")
-            unit = m.group("unit")
-            secs = n * (3600 if unit.startswith("hour") else 60 if unit.startswith("min") else 1)
             what = (m.groupdict().get("what") or m.groupdict().get("what2") or "Timer").strip(" .")
             at = time.time() + secs
             self._add(at, what)
-            return f"Reminder at {datetime.fromtimestamp(at).strftime('%-I:%M %p')}: {what}"
-        m = re.fullmatch(r"remind me (?:to (?P<what>.+?) )?at (?P<time>\d{1,2}(?:[: ]\d{2})? ?(?:am|pm|a\.m\.|p\.m\.)?)(?: to (?P<what2>.+))?", t)
+            return f"Reminder at {self._fmt_time(at)}: {what}"
+        m = re.fullmatch(
+            r"remind me (?:to (?P<what>.+?) )?(?:(?:(?P<day>today|tomorrow)|on (?P<weekday>monday|tuesday|wednesday|thursday|friday|saturday|sunday)) )?"
+            r"at (?P<time>noon|midnight|\d{1,2}(?:[: ]\d{2})? ?(?:am|pm|a\.m\.|p\.m\.)?)(?: to (?P<what2>.+))?",
+            t,
+        )
         if m:
-            at = self._clock(m.group("time"))
+            at = self._clock(m.group("time"), day=m.group("day") or m.group("weekday"))
             if at is None:
                 raise Failed("Didn't catch the time.")
             what = (m.group("what") or m.group("what2") or "Reminder").strip(" .")
             self._add(at, what)
-            return f"Reminder at {datetime.fromtimestamp(at).strftime('%-I:%M %p')}: {what}"
+            return f"Reminder at {self._fmt_time(at)}: {what}"
         return None
+
+    @classmethod
+    def _duration_secs(cls, s):
+        pos = 0
+        total = 0.0
+        s = s.strip()
+        for m in cls._UNIT_RE.finditer(s):
+            if s[pos:m.start()].strip(" ,"):
+                return None
+            n_str = re.sub(r"^(?:and|,)\s*", "", m.group("n").strip())
+            n = cls._number(n_str)
+            if n is None:
+                return None
+            if m.group("half"):
+                n += 0.5
+            unit = m.group("unit")
+            mult = 3600 if unit.startswith(("hour", "hr")) else 60 if unit.startswith("min") else 1
+            total += n * mult
+            pos = m.end()
+        if pos == 0 or s[pos:].strip(" ,"):
+            return None
+        return total
 
     @staticmethod
     def _number(s):
@@ -401,23 +435,40 @@ class Features:
             return base + 0.5 if base is not None else None
         return None
 
-    @staticmethod
-    def _clock(s):
-        s = s.replace(".", "").replace(" ", ":", 1) if re.match(r"\d{1,2} \d{2}", s) else s.replace(".", "")
-        m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))? ?(am|pm)?", s.strip())
-        if not m:
-            return None
-        h, mi, ap = int(m.group(1)), int(m.group(2) or 0), m.group(3)
-        if ap == "pm" and h < 12:
-            h += 12
-        if ap == "am" and h == 12:
-            h = 0
+    @classmethod
+    def _clock(cls, s, day=None):
+        s = s.strip().lower()
+        if s == "noon":
+            h, mi, ap = 12, 0, "pm"
+        elif s == "midnight":
+            h, mi, ap = 0, 0, "am"
+        else:
+            s = s.replace(".", "").replace(" ", ":", 1) if re.match(r"\d{1,2} \d{2}", s) else s.replace(".", "")
+            m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))? ?(am|pm)?", s.strip())
+            if not m:
+                return None
+            h, mi, ap = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+            if mi > 59 or (ap and not 1 <= h <= 12) or (not ap and h > 23):
+                return None
+            if ap == "pm" and h < 12:
+                h += 12
+            if ap == "am" and h == 12:
+                h = 0
         now = datetime.now()
         at = now.replace(hour=h % 24, minute=mi, second=0, microsecond=0)
-        if not ap and at <= now and h < 12:
-            at += timedelta(hours=12)                         # "at 5" in the afternoon means 5 pm
-        if at <= now:
+        if day == "tomorrow":
             at += timedelta(days=1)
+        elif day in cls._WEEKDAYS:
+            at += timedelta(days=(cls._WEEKDAYS[day] - now.weekday()) % 7)
+            if not ap and at <= now and h < 12:
+                at += timedelta(hours=12)
+            if at <= now:
+                at += timedelta(days=7)
+        else:
+            if not ap and at <= now and h < 12:
+                at += timedelta(hours=12)                         # "at 5" in the afternoon means 5 pm
+            if at <= now:
+                at += timedelta(days=1)
         return at.timestamp()
 
     def _load(self):
