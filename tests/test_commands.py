@@ -49,3 +49,33 @@ def test_questions_are_not_commands(calls, question):
 def test_bare_wake_phrase_is_a_quiet_failure():
     with pytest.raises(commands.Failed, match="^$"):
         commands.handle("hey jarvis")
+
+
+def test_take_screenshot(calls, monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(commands.shutil, "which", lambda name: "/usr/bin/scrot" if name == "scrot" else None)
+    reply = commands.handle("hey jarvis, take a screenshot")
+    assert reply.startswith("Screenshot saved to ")
+    assert len(calls) == 1
+    assert calls[0][:2] == ("scrot", "-o")
+    assert "Pictures" in calls[0][2]
+
+
+def test_take_screenshot_missing_tool(monkeypatch):
+    monkeypatch.setattr(commands.shutil, "which", lambda _name: None)
+    with pytest.raises(commands.Failed, match="scrot"):
+        commands.handle("take a screenshot")
+
+
+def test_brightness_up_and_down(calls, monkeypatch):
+    monkeypatch.setattr(commands.shutil, "which", lambda name: "/usr/bin/brightnessctl" if name == "brightnessctl" else None)
+    assert commands.handle("brightness up") == "Brighter."
+    assert commands.handle("brightness down") == "Dimmer."
+    assert calls == [("brightnessctl", "set", "+10%"), ("brightnessctl", "set", "10%-")]
+
+
+def test_brightness_missing_tool(monkeypatch):
+    monkeypatch.setattr(commands.shutil, "which", lambda _name: None)
+    with pytest.raises(commands.Failed, match="brightnessctl"):
+        commands.handle("brightness up")
