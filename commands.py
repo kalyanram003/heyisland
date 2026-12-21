@@ -109,6 +109,155 @@ def window_exists(name):
     out = run("wmctrl", "-lx").lower()
     return name.lower() in out
 
+# ---------- windows (X11: wmctrl and xdotool) ----------
+def list_windows():
+    """[(id, wm_class, title)] of the open windows, oldest first."""
+    out = []
+    for line in run("wmctrl", "-lx").splitlines():
+        parts = line.split(None, 4)
+        if len(parts) >= 4:
+            out.append((parts[0], parts[2], parts[4] if len(parts) > 4 else ""))
+    return out
+
+
+def active_window():
+    wid = run("xdotool", "getactivewindow")
+    return hex(int(wid)) if wid.isdigit() else None
+
+
+def focus(wid):
+    """Bring a window to the front (un-minimising it) and wait until it is, so keys go to it."""
+    run("wmctrl", "-i", "-a", wid)
+    for _ in range(10):
+        if active_window() and int(active_window(), 16) == int(wid, 16):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def find_windows(name):
+    """Windows of an app by its spoken name: a browser by its class, else a word in the class or title."""
+    b = browser_name(name)
+    if b:
+        want = BROWSERS[b][1]
+        return [w for w in list_windows() if want in w[1].lower()]
+    want = name.lower().replace(" ", "")
+    want = {"vscode": "code", "files": "thunar", "filemanager": "thunar"}.get(want, want)
+    return [w for w in list_windows() if want in w[1].lower().replace("-", "") or name.lower() in w[2].lower()]
+
+
+def target(name):
+    """The window a command means: the one in front for "it"/"this window", else the app named."""
+    if re.fullmatch(r"(it|this|that|this window|the window|window|current window|this app|the app)?", name):
+        wid = active_window()
+        if not wid:
+            raise Failed("No window in front.")
+        return [wid]
+    found = find_windows(name)
+    if not found:
+        raise Failed(f"No {name} window is open.")
+    return [w[0] for w in found]
+
+
+def workarea():
+    """(x, y, width, height) of the desktop without panels."""
+    for line in run("wmctrl", "-d").splitlines():
+        if "*" in line.split()[1:2]:
+            m = re.search(r"WA: (\d+),(\d+) (\d+)x(\d+)", line)
+            if m:
+                return tuple(int(v) for v in m.groups())
+    raise Failed("Couldn't read the screen size.")
+
+
+def window_command(t):
+    """Minimise, maximise, restore, bring back, close or snap a window by voice."""
+    app = r"(?:the |my )?(?P<name>.*?)(?: window)?"
+    m = re.fullmatch(rf"(?:minimi[sz]e|hide)(?: {app})?", t)
+    if m and not re.fullmatch(r"all(?: windows)?|everything", m.group("name") or ""):
+        for wid in target(m.group("name") or ""):
+            run("xdotool", "windowminimize", wid)
+        return "Minimised."
+    m = re.fullmatch(rf"maximi[sz]e(?: {app})?", t)
+    if m:
+        wid = target(m.group("name") or "")[-1]
+        run("wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz")
+        focus(wid)
+        return "Maximised."
+    m = re.fullmatch(rf"(?:restore|unmaximi[sz]e|un-maximi[sz]e|un maximi[sz]e)(?: {app})?", t)
+    if m:
+        wid = target(m.group("name") or "")[-1]
+        run("wmctrl", "-i", "-r", wid, "-b", "remove,maximized_vert,maximized_horz")
+        return "Restored."
+    m = re.fullmatch(rf"(?:bring back|bring up|show me) {app}", t)
+    if m and m.group("name"):
+        focus(target(m.group("name"))[-1])
+        return f"Here's {m.group('name')}."
+    m = re.fullmatch(rf"(?:move|snap|put) {app} (?:to )?(?:the )?(?P<side>left|right)(?: half| side)?", t)
+    if m:
+        wid = target(m.group("name"))[-1]
+        x, y, w, h = workarea()
+        half = w // 2
+        run("wmctrl", "-i", "-r", wid, "-b", "remove,maximized_vert,maximized_horz")
+        run("wmctrl", "-i", "-r", wid, "-e", f"0,{x if m.group('side') == 'left' else x + half},{y},{half},{h}")
+        return f"Moved to the {m.group('side')}."
+    return None
+
+
+# ---------- browser keys, in the browser in front or one named ("close the tab in chrome") ----------
+GO = r"(?:(?:switch|go|move|jump) to )?"
+BROWSER_KEYS = [
+    (r"(?:open )?(?:a )?new tab", "ctrl+t", "New tab."),
+    (r"close tab", "ctrl+w", "Tab closed."),
+    (GO + r"next tab", "ctrl+Tab", "Next tab."),
+    (GO + r"previous tab", "ctrl+shift+Tab", "Previous tab."),
+    (GO + r"first tab", "ctrl+1", "First tab."),
+    (GO + r"last tab", "ctrl+9", "Last tab."),
+    (r"reopen (?:last |closed )?tab|undo close tab", "ctrl+shift+t", "Tab reopened."),
+    (r"(?:open )?(?:a )?new window", "ctrl+n", "New window."),
+    (r"(?:open )?(?:a )?(?:new )?(?:private|incognito)(?: window| tab)?", "PRIVATE", "Private window."),
+    (r"zoom in|make (?:it|page|text) bigger", "ctrl+plus", "Zoomed in."),
+    (r"zoom out|make (?:it|page|text) smaller", "ctrl+minus", "Zoomed out."),
+    (r"reset (?:zoom|size)|normal (?:zoom|size)|actual size", "ctrl+0", "Normal size."),
+    (r"bookmark(?: page| it)?", "ctrl+d", "Bookmarked."),
+    (r"(?:open |show )?(?:browser )?history", "ctrl+h", "History."),
+    (r"go back(?: a page)?|back page", "alt+Left", "Going back."),
+    (r"go forward(?: a page)?", "alt+Right", "Going forward."),
+    (r"refresh(?: page)?|reload(?: page)?", "F5", "Refreshing."),
+    (r"full ?screen window|window full ?screen|full ?screen browser", "F11", "Done."),
+]
+
+
+def browser_command(t):
+    """Tab and page keys. "... in brave" brings Brave forward first; otherwise the browser in front."""
+    name = None
+    m = re.fullmatch(rf"(?P<cmd>.+?) (?:in|on) {BROWSER_WORDS}", t)
+    if m and browser_name(m.group("browser")):
+        name, t = browser_name(m.group("browser")), m.group("cmd")
+    tt = re.sub(r"\b(?:the|this|current|that|my)\b ?", "", t).strip()
+    find = re.fullmatch(r"find (?P<what>.+?) (?:on|in) (?:the |this )?page", t)
+    match = next(((k, reply) for pat, k, reply in BROWSER_KEYS if re.fullmatch(pat, tt)), None)
+    if not find and not match:
+        return None                                  # not a browser key: "open youtube in brave" etc.
+    wid = None
+    if name:
+        found = find_windows(name)
+        if not found:
+            raise Failed(f"{BROWSERS[name][2]} isn't open.")
+        wid = found[-1][0]
+        focus(wid)
+    if find:
+        key("ctrl+f")
+        time.sleep(0.2)
+        run("xdotool", "type", "--delay", "20", find.group("what"))
+        return f"Finding {find.group('what')}."
+    k, reply = match
+    if k == "PRIVATE":
+        front = next((w[1] for w in list_windows() if w[0] == (wid or active_window())), "")
+        k = "ctrl+shift+p" if "firefox" in front.lower() else "ctrl+shift+n"
+    key(k)
+    return reply
+
+
 
 def browser_name(spoken):
     """ "Google Chrome" -> "chrome", "brave's" -> "brave", "fire fox" -> "firefox"."""
@@ -319,6 +468,11 @@ def handle(text):
         key(*(["Page_Down"] * (3 if "lot" in t else 1))); return "Scrolling down."
     if re.search(r"scroll up", t):
         key(*(["Page_Up"] * (3 if "lot" in t else 1))); return "Scrolling up."
+    out = browser_command(t)
+    if out is None:
+        out = window_command(t)
+    if out is not None:
+        return out
     keymap = [
         (r"(open )?(a )?new tab", "ctrl+t", "New tab."),
         (r"close (this |the )?tab", "ctrl+w", "Tab closed."),
@@ -409,9 +563,11 @@ def handle(text):
         if not window_exists(m.group(1)):
             raise Failed(f"No window called \"{m.group(1)}\".")
         run("wmctrl", "-a", m.group(1)); return f"Switching to {m.group(1)}."
-    m = re.fullmatch(r"(?:close|quit|kill) (.+)", t)
+    m = re.fullmatch(r"(?:close|quit|kill) (?:the |my )?(.+?)(?: window| app)?", t)
     if m and m.group(1) not in ("it",):
-        run("wmctrl", "-c", m.group(1)); return f"Closing {m.group(1)}."
+        for wid in target(m.group(1)):
+            run("wmctrl", "-i", "-c", wid)
+        return f"Closing {m.group(1)}."
 
     # Small local answers
     if re.search(r"what('s| is) the time|what time is it", t):

@@ -14,15 +14,19 @@ FEATURES = [
      "say": ["pause", "play", "next", "skip 30 seconds", "volume up", "set volume to 40", "mute", "full screen", "what's playing"],
      "setup": None},
     {"id": "browser", "name": "Browser and YouTube", "icon": "web-browser-symbolic", "needs": "offline",
-     "what": "Open sites, search, move around tabs, play any song or video on YouTube and download videos.",
-     "say": ["open YouTube", "play lofi music", "search for weather in Hyderabad", "scroll down", "new tab",
-             "close this tab", "go back", "download this video"],
+     "what": "Open sites in any browser, search, move around and close tabs, zoom, bookmark, find on the page, "
+             "play any song or video on YouTube and download videos. Add \"in Chrome\" or \"in Brave\" to use "
+             "that browser.",
+     "say": ["open YouTube", "open YouTube in Brave", "play lofi music", "search for weather in Hyderabad", "scroll down", "new tab",
+             "close the current tab", "switch to the next tab in Chrome", "go back", "zoom in",
+             "find pricing on this page", "download this video"],
      "setup": "sites"},
     {"id": "apps", "name": "Apps and windows", "icon": "applications-system-symbolic", "needs": "offline",
-     "what": "Open, switch to and close apps by name, open Downloads, lock the screen, minimise all windows, "
-             "take a screenshot and change the brightness.",
+     "what": "Open, switch to, minimise, maximise, restore, snap and close apps by name (or the window in front), "
+             "open Downloads, lock the screen, minimise all windows, take a screenshot and change the brightness.",
      "say": ["open terminal", "open calculator", "open my downloads", "lock the screen", "minimise all", "take a screenshot",
-             "brightness up", "brightness down", "switch to Firefox", "close Spotify"],
+             "brightness up", "brightness down", "switch to Firefox", "minimise this window", "maximise Chrome",
+             "snap the terminal left", "bring back Chrome", "close Spotify"],
      "setup": "apps"},
     {"id": "questions", "name": "Questions and live answers", "icon": "dialog-question-symbolic", "needs": "groq",
      "what": "Ask anything. Live things like scores, prices and news are searched on the web. Exchange rates, "
@@ -50,8 +54,9 @@ FEATURES = [
              "open the latest download", "open my last screenshot"],
      "setup": "files"},
     {"id": "clipboard", "name": "Clipboard history", "icon": "edit-paste-symbolic", "needs": "offline",
-     "what": "Remembers your last few copies, in memory only (never saved, passwords skipped).",
-     "say": ["what did i copy", "paste the second one", "paste the link i copied", "clear my clipboard history"],
+     "what": "Remembers your last few copies, in memory only (never saved, passwords skipped). "
+             "\"Show my clipboard\" opens a list above the clock: click one, or type to filter and press Enter, to paste it.",
+     "say": ["show my clipboard", "what did i copy", "paste the second one", "paste the link i copied", "clear my clipboard history"],
      "setup": "clipboard"},
     {"id": "routines", "name": "Routines", "icon": "view-list-symbolic", "needs": "offline",
      "what": "One phrase runs several steps: open apps and sites, set the volume, pause music.",

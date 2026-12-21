@@ -55,8 +55,28 @@ def test_skips_password_manager_copies(clip):
 def test_list(clip):
     copy(clip, "first thing")
     copy(clip, "second thing")
-    kind, title, text = say(clip, "what did i copy")
-    assert kind == "answer" and text.startswith("1. second thing\n2. first thing")
+    kind, title, items = say(clip, "what did i copy")
+    assert kind == "pick" and items == ["second thing", "first thing"]
+
+
+@pytest.mark.parametrize("said", ["show my clipboard", "open my clipboard", "clipboard history",
+                                  "open the clipboard history", "paste from my clipboard", "what's on my clipboard"])
+def test_phrases_open_the_picker(clip, said):
+    copy(clip, "x")
+    assert say(clip, said)[0] == "pick"
+
+
+def test_empty_history_says_so(clip):
+    assert say(clip, "show my clipboard") == ("answer", "Clipboard history", "Nothing copied yet.")
+
+
+def test_hand_over_is_private_and_readable(tmp_path, monkeypatch):
+    import json
+    import os
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    path = C.hand_over(["a", "b " * 20000])
+    assert os.path.dirname(path) == str(tmp_path) and os.stat(path).st_mode & 0o777 == 0o600
+    assert json.load(open(path)) == ["a", "b " * 20000]
 
 
 def test_paste_by_number(clip):

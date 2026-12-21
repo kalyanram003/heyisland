@@ -260,3 +260,107 @@ def test_every_offline_phrase_in_the_app_is_a_command():
     for f in catalog.FEATURES:
         for p in f["say"]:
             assert trigger("hey, " + p, None), p
+
+
+# ---------- browsing by voice, in the browser in front or one you name ----------
+@pytest.fixture
+def desk(calls, monkeypatch):
+    """Two windows: Brave (in front) and a terminal; record keys and window actions."""
+    wins = [("0x01", "brave-browser.Brave-browser", "YouTube - Brave"),
+            ("0x02", "xfce4-terminal.Xfce4-terminal", "Terminal - kalyan@laptop"),
+            ("0x03", "google-chrome.Google-chrome", "Hotstar - Google Chrome")]
+    monkeypatch.setattr(commands, "list_windows", lambda: wins)
+    monkeypatch.setattr(commands, "active_window", lambda: "0x01")
+    monkeypatch.setattr(commands, "focus", lambda wid: calls.append(("focus", wid)) or True)
+    return calls
+
+
+@pytest.mark.parametrize("said, keys", [
+    ("close the current tab", ("key", "ctrl+w")),
+    ("close this tab", ("key", "ctrl+w")),
+    ("switch to the next tab", ("key", "ctrl+Tab")),
+    ("go to the previous tab", ("key", "ctrl+shift+Tab")),
+    ("go to the first tab", ("key", "ctrl+1")),
+    ("go to the last tab", ("key", "ctrl+9")),
+    ("open a new window", ("key", "ctrl+n")),
+    ("open a private window", ("key", "ctrl+shift+n")),
+    ("zoom in", ("key", "ctrl+plus")),
+    ("zoom out", ("key", "ctrl+minus")),
+    ("reset zoom", ("key", "ctrl+0")),
+    ("bookmark this page", ("key", "ctrl+d")),
+    ("open history", ("key", "ctrl+h")),
+])
+def test_browser_keys(desk, said, keys):
+    assert commands.handle(said)
+    assert keys in desk
+
+
+def test_tab_command_in_a_named_browser_focuses_it_first(desk):
+    commands.handle("close the current tab in chrome")
+    assert desk[:2] == [("focus", "0x03"), ("key", "ctrl+w")]
+
+
+def test_tab_command_in_a_browser_that_isnt_open(desk):
+    with pytest.raises(commands.Failed, match="Firefox"):
+        commands.handle("next tab in firefox")
+
+
+def test_find_on_page(desk):
+    commands.handle("find pricing on this page")
+    assert ("key", "ctrl+f") in desk and ("xdotool", "type", "--delay", "20", "pricing") in desk
+
+
+@pytest.mark.parametrize("said, action", [
+    ("minimize this window", ("xdotool", "windowminimize", "0x01")),
+    ("minimise it", ("xdotool", "windowminimize", "0x01")),
+    ("minimize the terminal", ("xdotool", "windowminimize", "0x02")),
+    ("hide chrome", ("xdotool", "windowminimize", "0x03")),
+    ("maximize this window", ("wmctrl", "-i", "-r", "0x01", "-b", "add,maximized_vert,maximized_horz")),
+    ("maximise chrome", ("wmctrl", "-i", "-r", "0x03", "-b", "add,maximized_vert,maximized_horz")),
+    ("restore this window", ("wmctrl", "-i", "-r", "0x01", "-b", "remove,maximized_vert,maximized_horz")),
+    ("unmaximize the terminal", ("wmctrl", "-i", "-r", "0x02", "-b", "remove,maximized_vert,maximized_horz")),
+    ("close the terminal", ("wmctrl", "-i", "-c", "0x02")),
+    ("close chrome", ("wmctrl", "-i", "-c", "0x03")),
+])
+def test_window_control(desk, said, action):
+    assert commands.handle(said)
+    assert action in desk
+
+
+def test_bring_back_a_minimised_app(desk):
+    commands.handle("bring back chrome")
+    assert ("focus", "0x03") in desk
+
+
+def test_snap_window_left(desk, monkeypatch):
+    monkeypatch.setattr(commands, "workarea", lambda: (0, 0, 1920, 1040))
+    commands.handle("move this window to the left")
+    assert ("wmctrl", "-i", "-r", "0x01", "-e", "0,0,0,960,1040") in desk
+    commands.handle("snap chrome right")
+    assert ("wmctrl", "-i", "-r", "0x03", "-e", "0,960,0,960,1040") in desk
+
+
+def test_window_control_on_a_missing_app(desk):
+    with pytest.raises(commands.Failed, match="spotify"):
+        commands.handle("minimize spotify")
+
+
+@pytest.mark.parametrize("said", ["hey, maximize chrome", "hey, restore this window", "hey, hide the terminal",
+                                  "hey, zoom in", "hey, bookmark this page", "hey, snap chrome left",
+                                  "hey, bring back brave", "hey, unmaximize it", "hey, find pricing on this page"])
+def test_window_and_browser_phrases_trigger(said):
+    from triggers import trigger
+    assert trigger(said, None)
+
+
+@pytest.mark.parametrize("said", ["minimize", "maximise", "restore"])
+def test_bare_window_verb_acts_on_the_window_in_front(desk, said):
+    assert commands.handle(said)
+    assert any("0x01" in a for a in desk)
+
+
+def test_find_on_page_is_not_sent_to_the_ai(desk):
+    import features
+    f = features.Features(lambda *a, **k: None, lambda kind: None)
+    assert f.handle("find pricing on this page", None) is None       # falls through to Ctrl+F
+    assert commands.handle("find pricing on this page") == "Finding pricing."

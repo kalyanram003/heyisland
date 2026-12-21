@@ -5,6 +5,7 @@ What changed in each version of HeyIsland. Newest first. Versions follow [Semant
 ## Unreleased
 
 ### Added
+- A clipboard history pop-up: `show my clipboard` (or `what did i copy`, `open my clipboard`) opens a list above the clock. Click an item, or type to filter and press Enter, and it is pasted into the window you were in (with Ctrl+Shift+V in terminals). Esc or clicking elsewhere closes it.
 - A demo GIF at the top of the README, and a 1-minute film attached to the 0.3.0 release.
 - `[sounds]` settings: `enabled = false` mutes the tick, done, fail and alarm sounds, and `volume` (0.0 to 1.0) sets how loud they are.
 - Natural reminder and timer phrasing such as `remind me tomorrow at 9`, `remind me at noon`, `remind me on Friday at 6 pm`, `remind me in an hour and a half`, and `set a timer for 1 minute 30 seconds`.
@@ -16,6 +17,8 @@ What changed in each version of HeyIsland. Newest first. Versions follow [Semant
 - "Go to tab 2", "reopen tab", "undo", "exit full screen", "skip ahead two minutes", "lower the volume by 20", "set a 10 minute timer", "open documents" (and the other home folders), "open the terminal".
 - A test that every phrase the app suggests is taken as a command.
 - `tools/eval_speech.py`: measures speech recognition on recorded clips. `HEYISLAND_RECORD=1` saves what HeyIsland hears as test clips (off by default).
+- Browse by voice in any browser: "close the current tab", "switch to the next tab", "go to the first/last tab", "new window", "private window", "zoom in/out", "reset zoom", "bookmark this page", "open history", "find pricing on this page", "full screen window". Add "in Chrome" / "in Brave" to bring that browser forward first ("close the current tab in Chrome").
+- Control any app's window by voice, the one in front or by name: "minimise this window", "maximise Chrome", "restore the terminal", "bring back Chrome", "snap the terminal left", "move this window to the right", "close the terminal".
 
 ### Changed
 - Better speech recognition of command phrases, measured with `tools/eval_speech.py` on 309 recorded clips that were not used for tuning (with and without a movie playing): 80% of phrases are transcribed exactly (was 65%), with less than half the word errors (13.8%, was 31.0%), at about the same speed. The accurate pass uses beam search, a prompt and hotwords with the names HeyIsland knows. The prompt no longer has "Hey, what's the time?" in it, which Whisper could write back on TV noise. Movie talk is transcribed more fully (19 of 60 movie-only clips came out starting with a command word, was 13), which only matters in the few seconds after "Hey Jarvis".
@@ -27,6 +30,8 @@ What changed in each version of HeyIsland. Newest first. Versions follow [Semant
 - "Hey, shut down Jarvis", "hey, weather in Delhi", "hey, lock the screen", "hey, minimise all", "hey, take a screenshot" and "hey, brightness up/down" (all suggested in the app) were ignored after "hey".
 - "Switch to …" / "go to …" said "Switching to …" even when no such window was open. It now says so.
 - Ubuntu (GNOME, Wayland): no more `gtk_widget_get_scale_factor: assertion 'GTK_IS_WIDGET (widget)' failed` every few seconds. The tray icon now uses AppIndicator there (`sudo apt install gir1.2-ayatanaappindicator3-0.1`), and none when the desktop has no tray.
+- "Close the current tab" and "switch to the next tab" weren't recognised ("switch to the next tab" looked for a window called "next tab").
+- "Close <app>" now finds the app by its window class too, and says so when it isn't open.
 
 ## 0.3.0 (17 December 2026)
 

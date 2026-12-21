@@ -1,16 +1,21 @@
 """Clipboard history: the last few things you copied, kept in memory only.
 
-    "what did i copy" / "show my clipboard"   lists them in the island (1 = newest)
+    "what did i copy" / "show my clipboard"   opens a pop-up list above the clock (1 = newest):
+                                              click one, or pick it with the arrow keys and Enter, to paste it
     "paste the second one"                    puts item 2 back on the clipboard and pastes it
     "copy the third one"                      only puts it on the clipboard
     "paste the link i copied"                 newest link (also: email, number, code)
     "clear my clipboard history"
 
-Nothing is written to disk and nothing leaves the laptop. Copies made by password managers
+Nothing is written to disk and nothing leaves the laptop (the pop-up gets the list through a
+private file in the runtime folder, which lives in memory and is deleted as soon as it is read). Copies made by password managers
 (KeePassXC, Bitwarden ...) are skipped, and the history is lost when HeyIsland stops.
 """
+import json
+import os
 import re
 import subprocess
+import tempfile
 import threading
 import time
 from collections import deque
@@ -30,6 +35,15 @@ SECRET_TARGETS = ("x-kde-passwordManagerHint", "PASSWORD")
 IMAGE_TYPES = ("image/png", "image/jpeg")
 TEXT_TYPES = ("UTF8_STRING", "STRING", "TEXT", "text/plain", "text/plain;charset=utf-8")
 MAX_LEN = 20000
+
+
+def hand_over(items):
+    """Write the list for the pop-up to a private (0600) file in the runtime folder; island.py deletes it.
+    A file, because 20 long copies don't fit in one island message."""
+    fd, path = tempfile.mkstemp(prefix="heyisland-clip-", suffix=".json", dir=os.environ.get("XDG_RUNTIME_DIR"))
+    with os.fdopen(fd, "w") as fh:
+        json.dump(items, fh)
+    return path
 
 
 def preview(text, width=70):
@@ -148,14 +162,14 @@ class ClipboardHistory:
     # ------------------------------------------------------------------ voice
     def handle(self, t, key, failed):
         """Return a reply, an ("answer", title, text) tuple, or None."""
-        if re.fullmatch(r"(what did i copy|(show|read|list) (me )?(my )?clipboard( history)?|clipboard history|"
-                        r"what('s| is) (in )?(on )?my clipboard( history)?)", t):
+        if re.fullmatch(r"(what did i copy|(show|read|list|open) (me )?(my |the )?clipboard( history| list)?|"
+                        r"clipboard( history)?|what('s| is) (in )?(on )?my clipboard( history)?|"
+                        r"(paste|pick) (something )?from (my |the )?clipboard( history)?)", t):
             if not self.enabled:
                 raise failed("Clipboard history is off in settings.")
             if not self.items:
                 return ("answer", "Clipboard history", "Nothing copied yet.")
-            lines = [f"{i}. {preview(x)}" for i, x in enumerate(self.items, 1)]
-            return ("answer", "Clipboard history", "\n".join(lines) + "\nSay \"paste the second one\".")
+            return ("pick", "Clipboard history", list(self.items))
 
         if re.fullmatch(r"(clear|delete|forget|empty) (my |the )?clipboard( history)?", t):
             self.items.clear()

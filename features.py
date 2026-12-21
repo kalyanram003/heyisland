@@ -557,6 +557,8 @@ class Features:
         return {**look.DEFAULTS[name], **self.cfg.get(name, {})}
 
     def look(self, t, raw):
+        if re.fullmatch(r"find .+ (?:on|in) (?:the |this )?page(?: (?:in|on) .+)?", t):
+            return None                       # Ctrl+F in the browser (commands.py), not a question for the AI
         if look.is_screen_question(t):
             if not self.key:
                 raise Failed("This needs the Groq key.")
@@ -631,8 +633,11 @@ class Features:
     def clip(self, t, raw):
         out = self.clipboard.handle(t, key, Failed)
         if isinstance(out, tuple):
-            _, title, text = out
-            self.island("answer", title=title, text=text)
+            kind, title, body = out
+            if kind == "pick":
+                self.island("pick", title=title, file=clipboard.hand_over(body))
+            else:
+                self.island("answer", title=title, text=body)
             return ASYNC
         return out
 

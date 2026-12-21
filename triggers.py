@@ -6,7 +6,8 @@ STRONG = re.compile(r"^(?:(?:hey|hay|hi|ok|okay|yo)\s+)?(?:jarvis|jervis|travis|
 WEAK = re.compile(r"^(?:hey|hay|hei)\b[\s,.!?]*")
 INTENT = re.compile(
     r"^(open|launch|start|close|quit|switch|go|play|pause|stop|resume|continue|next|previous|skip|"
-    r"shut|exit|lower|raise|increase|decrease|reopen|undo|redo|weather|lock|minimi[sz]e|take|brightness|"
+    r"shut|exit|lower|raise|increase|decrease|reopen|undo|redo|weather|lock|minimi[sz]e|take|brightness|maximi[sz]e|unmaximi[sz]e|restore|hide|snap|move|zoom|"
+    r"bookmark|bring|reset|"
     r"rewind|forward|volume|louder|quieter|mute|unmute|scroll|new tab|refresh|reload|full ?screen|"
     r"search|google|look up|download|youtube|show|set|turn|"
     r"what|what's|whats|who|who's|when|where|why|how|which|is|are|was|were|can|could|do|does|did|"
