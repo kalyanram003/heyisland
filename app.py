@@ -24,6 +24,12 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("XApp", "1.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, XApp  # noqa: E402
 
+try:                       # Ubuntu's GNOME shows tray icons only through AppIndicator
+    gi.require_version("AyatanaAppIndicator3", "0.1")
+    from gi.repository import AyatanaAppIndicator3 as AppIndicator  # noqa: E402
+except (ValueError, ImportError):
+    AppIndicator = None
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import catalog  # noqa: E402
 import connect  # noqa: E402
@@ -837,6 +843,55 @@ class Window(Gtk.ApplicationWindow):
             self.fill_history([])
 
 
+class Tray:
+    """The tray icon, on whichever kind of tray this desktop has.
+
+    Cinnamon, XFCE and MATE on X11: XApp's icon (left click turns HeyIsland on or off).
+    Ubuntu's GNOME and other StatusNotifier panels (KDE, Wayland): an AppIndicator (menu only).
+    Neither: no icon (the window still opens from the app menu). Both would fall back to the old GtkStatusIcon, which shows nothing on
+    Wayland and prints "gtk_widget_get_scale_factor: assertion failed" on every update.
+    """
+
+    def __init__(self, menu, toggle):
+        self.kind, self.icon, self.shown = None, None, None
+        x11 = type(Gdk.Display.get_default()).__name__ == "X11Display"
+        if x11 and XApp.StatusIcon.any_monitors():
+            self.kind, self.icon = "xapp", XApp.StatusIcon()
+            self.icon.set_name("heyisland")
+            self.icon.connect("activate", lambda _i, button, _t: button == 1 and toggle())
+            self.icon.set_secondary_menu(menu)
+        elif AppIndicator and self._notifier_host():
+            self.kind = "indicator"
+            self.icon = AppIndicator.Indicator.new("heyisland", str(ICONS / "heyisland-on.svg"),
+                                                   AppIndicator.IndicatorCategory.APPLICATION_STATUS)
+            self.icon.set_title("HeyIsland")
+            self.icon.set_menu(menu)
+            self.icon.set_status(AppIndicator.IndicatorStatus.ACTIVE)
+
+    @staticmethod
+    def _notifier_host():
+        """Is a StatusNotifier panel running (Ubuntu's AppIndicator extension, KDE, waybar ...)?"""
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+            owner = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                  "NameHasOwner", GLib.Variant("(s)", ("org.kde.StatusNotifierWatcher",)),
+                                  GLib.VariantType("(b)"), Gio.DBusCallFlags.NONE, 2000, None)
+            return owner.unpack()[0]
+        except GLib.Error:
+            return False
+
+    def show(self, icon, tooltip):
+        if (icon, tooltip) == self.shown:         # only when something changed
+            return
+        self.shown = (icon, tooltip)
+        if self.kind == "xapp":
+            self.icon.set_icon_name(str(icon))
+            self.icon.set_tooltip_text(tooltip)
+            self.icon.set_label("")
+        elif self.kind == "indicator":
+            self.icon.set_icon_full(str(icon), tooltip.split("\n")[0])
+
+
 class HeyIslandApp(Gtk.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
@@ -918,9 +973,6 @@ class HeyIslandApp(Gtk.Application):
 
     # ------------------------------------------------------------------ tray
     def make_tray(self):
-        self.icon = XApp.StatusIcon()
-        self.icon.set_name("heyisland")
-        self.icon.connect("activate", lambda _i, button, _t: button == 1 and self.toggle())
         menu = Gtk.Menu()
         self.toggle_item = Gtk.MenuItem(label="Turn HeyIsland off")
         self.toggle_item.connect("activate", lambda *_: self.toggle())
@@ -942,7 +994,7 @@ class HeyIslandApp(Gtk.Application):
                 mi.connect("activate", act)
             menu.append(mi)
         menu.show_all()
-        self.icon.set_secondary_menu(menu)
+        self.icon = Tray(menu, self.toggle)
         self.refresh()
 
     def toggle(self):
@@ -1019,11 +1071,10 @@ class HeyIslandApp(Gtk.Application):
                 self.restart_receiver()
         state = self.state()
         on = state != "off"
-        self.icon.set_icon_name(str(ICONS / ("heyisland-on.svg" if on else "heyisland-off.svg")))
-        self.icon.set_tooltip_text({"on": "HeyIsland: listening for \"hey…\"\nClick to turn off",
-                                    "starting": "HeyIsland: starting…",
-                                    "off": "HeyIsland: off (microphone closed)\nClick to turn on"}[state])
-        self.icon.set_label("")
+        self.icon.show(ICONS / ("heyisland-on.svg" if on else "heyisland-off.svg"),
+                       {"on": "HeyIsland: listening for \"hey…\"\nClick to turn off",
+                        "starting": "HeyIsland: starting…",
+                        "off": "HeyIsland: off (microphone closed)\nClick to turn on"}[state])
         self.toggle_item.set_label("Turn HeyIsland off" if on else "Turn HeyIsland on")
         if self.window and self.window.get_visible():
             self.window.refresh()

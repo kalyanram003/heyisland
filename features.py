@@ -377,6 +377,7 @@ class Features:
             self.island("answer", title="Reminders", text="\n".join(lines))
             return ASYNC
         m = re.fullmatch(r"(?:set )?(?:a )?timer (?:for )?(?P<dur>.+?)(?: for (?P<what>.+))?", t) or \
+            re.fullmatch(r"(?:set |start )?(?:a |an )?(?P<dur>\w+[ -](?:seconds?|minutes?|mins?|hours?)) timer(?: for (?P<what>.+))?", t) or \
             re.fullmatch(r"remind me (?:to (?P<what>.+?) )?in (?P<dur>.+?)(?: to (?P<what2>.+))?", t)
         if m:
             secs = self._duration_secs(m.group("dur"))

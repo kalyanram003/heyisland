@@ -3,6 +3,7 @@
 handle(text) returns a short reply, or None when the text is not a command
 (then HeyIsland treats it as a question).
 """
+import difflib
 import os
 import re
 import shutil
@@ -13,6 +14,7 @@ import urllib.parse
 from datetime import datetime
 
 import settings
+from triggers import unmishear
 
 DOWNLOADS = os.path.expanduser("~/Downloads")
 YTDLP = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".venv", "bin", "yt-dlp")
@@ -24,8 +26,38 @@ SITES = {
     "gmail": "https://mail.google.com",
     "google": "https://www.google.com",
     "maps": "https://maps.google.com",
+    "hotstar": "https://www.hotstar.com",
+    "netflix": "https://www.netflix.com",
+    "prime video": "https://www.primevideo.com",
+    "instagram": "https://www.instagram.com",
+    "twitter": "https://x.com",
+    "linkedin": "https://www.linkedin.com",
+    "reddit": "https://www.reddit.com",
+    "amazon": "https://www.amazon.in",
+    "flipkart": "https://www.flipkart.com",
+    "chatgpt": "https://chatgpt.com",
 }
+
+# Browsers by spoken name: the commands to try (first installed wins) and the window class to raise.
+BROWSERS = {
+    "chrome": (["google-chrome", "google-chrome-stable", "/var/lib/flatpak/exports/bin/com.google.Chrome"],
+               "google-chrome", "Chrome"),
+    "brave": (["brave-browser", "brave", "/snap/bin/brave", "/var/lib/flatpak/exports/bin/com.brave.Browser"],
+              "brave-browser", "Brave"),
+    "firefox": (["firefox", "/snap/bin/firefox", "/var/lib/flatpak/exports/bin/org.mozilla.firefox"],
+                "firefox", "Firefox"),
+    "chromium": (["chromium", "chromium-browser", "/snap/bin/chromium"], "chromium", "Chromium"),
+    "edge": (["microsoft-edge", "microsoft-edge-stable"], "microsoft-edge", "Edge"),
+    "vivaldi": (["vivaldi", "vivaldi-stable"], "vivaldi", "Vivaldi"),
+    "opera": (["opera"], "opera", "Opera"),
+}
+# What Whisper writes for them: "Google Chrome", "Chrome.", "Brave's", "Brave browser", "fire fox" ...
+BROWSER_WORDS = (r"(?:the |my )?(?P<browser>(?:google )?chrome|chrom|crome|brave|braves|brave's|fire ?fox|"
+                 r"chromium|(?:microsoft )?edge|vivaldi|opera)(?: browser)?")
+LUCKY_URL = "https://duckduckgo.com/?q=%5C{q}"      # DuckDuckGo's "\" jumps to the first result
 APPS = {"terminal": "x-terminal-emulator", "files": "xdg-open ~", "vs code": "code", "code": "code"}
+FOLDERS = {"downloads": "~/Downloads", "documents": "~/Documents", "pictures": "~/Pictures", "music": "~/Music",
+           "videos": "~/Videos", "desktop": "~/Desktop", "home": "~", "home folder": "~"}
 BROWSER = ["xdg-open"]
 SEARCH_URL = "https://duckduckgo.com/?q={q}"
 
@@ -72,6 +104,56 @@ def browser(url):
     run(*BROWSER, url, wait=False)
 
 
+def window_exists(name):
+    """Is there a window whose title (or class) has this in it? wmctrl -a says nothing either way."""
+    out = run("wmctrl", "-lx").lower()
+    return name.lower() in out
+
+
+def browser_name(spoken):
+    """ "Google Chrome" -> "chrome", "brave's" -> "brave", "fire fox" -> "firefox"."""
+    w = spoken.replace("'s", "").replace(" ", "")
+    w = re.sub(r"^(google|microsoft)", "", w).removesuffix("browser")
+    w = {"chrom": "chrome", "crome": "chrome", "braves": "brave"}.get(w, w)
+    return w if w in BROWSERS else None
+
+
+def raise_window(wm_class):
+    """Bring a browser forward once its new tab is open (a running browser often opens it behind)."""
+    def job():
+        for _ in range(6):
+            time.sleep(0.5)
+            if subprocess.run(["wmctrl", "-x", "-a", wm_class], capture_output=True).returncode == 0:
+                return
+    threading.Thread(target=job, daemon=True).start()
+
+
+def open_in(name, url):
+    """Open url in the browser called name, and bring that browser to the front."""
+    cmds, wm_class, label = BROWSERS[name]
+    exe = next((c for c in cmds if shutil.which(c)), None)
+    if not exe:
+        raise Failed(f"{label} isn't installed.")
+    run(exe, url, wait=False)
+    raise_window(wm_class)
+
+
+def site_url(name, fuzzy=True):
+    """A site's address from its spoken name: a known site (even misheard), a domain, or None."""
+    name = name.strip(" .")
+    if name in SITES:
+        return SITES[name]
+    if re.fullmatch(r"[\w-]+(\s?dot\s?|\.)[a-z]{2,}(/\S*)?", name):
+        return "https://" + re.sub(r"\s?dot\s?", ".", name).replace(" ", "")
+    if not fuzzy:
+        return None
+    squashed = {k.replace(" ", ""): v for k, v in SITES.items()}
+    near = difflib.get_close_matches(name.replace(" ", ""), squashed, n=1, cutoff=0.85)
+    if near:                                         # "you tube", "hot star", "git hub", "netflics"
+        return squashed[near[0]]
+    return None
+
+
 def number(text, default):
     m = re.search(r"\b(\d+)\b", text)
     if m:
@@ -111,12 +193,14 @@ def download(url):
 
 
 def open_thing(name):
-    name = name.strip(" .")
-    if name in SITES:
-        browser(SITES[name])
-        return f"Opening {name}."
-    if re.fullmatch(r"[\w-]+(\s?dot\s?|\.)[a-z]{2,}(/\S*)?", name):
-        browser("https://" + re.sub(r"\s?dot\s?", ".", name).replace(" ", ""))
+    name = re.sub(r"^(the|my) ", "", name.strip(" ."))
+    folder = re.sub(r" folder$", "", name) if name != "home folder" else name
+    if folder in FOLDERS and name not in SITES:
+        run("xdg-open", os.path.expanduser(FOLDERS[folder]), wait=False)
+        return f"Opening {folder}."
+    url = site_url(name, fuzzy=False) if name not in APPS else None
+    if url:
+        browser(url)
         return f"Opening {name}."
     if name in APPS:
         run(*os.path.expanduser(APPS[name]).split(), wait=False)
@@ -147,6 +231,11 @@ def open_thing(name):
             else:
                 continue
             found.append((rank, len(stem), f[:-8], label))
+    exact = [f for f in found if f[0] == 0]
+    url = None if exact else site_url(name)          # an installed app beats a site that only sounds alike
+    if url:
+        browser(url)
+        return f"Opening {name}."
     if found:
         _, _, app, label = min(found)
         run("gtk-launch", app, wait=False)
@@ -160,6 +249,7 @@ def handle(text):
     t = re.sub(r"^(please |can you |could you )", "", t).strip()
     if not t:
         raise Failed("")        # only the wake phrase was heard
+    t = unmishear(t)
 
     # Media
     if re.fullmatch(r"what(?:'s|s| is) playing(?: now)?", t):
@@ -177,6 +267,8 @@ def handle(text):
         run("playerctl", "next"); return "Next."
     if re.fullmatch(r"(previous|last|go back)( (video|song|track|one))", t) or t == "previous":
         run("playerctl", "previous"); return "Previous."
+    if re.search(r"\b(skip|forward|fast forward)\b.*\bminutes?\b", t):
+        n = number(t, 1) * 60; run("playerctl", "position", f"{n}+"); return f"Forward {n} seconds."
     if re.search(r"\b(skip|forward|fast forward)\b.*\bseconds?\b|\bforward\b", t) and "tab" not in t:
         n = number(t, 10); run("playerctl", "position", f"{n}+"); return f"Forward {n} seconds."
     if re.search(r"\b(rewind|back)\b.*\bseconds?\b|^rewind", t):
@@ -186,7 +278,12 @@ def handle(text):
     m = re.search(r"volume (to )?(\d+)", t)
     if m:
         run("pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{min(int(m.group(2)), 150)}%"); return "Done."
-    if re.search(r"volume up|louder|increase (the )?volume", t):
+    m = re.fullmatch(r"(?P<dir>lower|decrease|reduce|turn down|raise|increase|turn up) (the )?volume by (?P<n>\w+)( percent| %)?", t)
+    if m:
+        n, up = number(m.group("n"), 10), m.group("dir") in ("raise", "increase", "turn up")
+        run("pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{'+' if up else '-'}{n}%")
+        return "Louder." if up else "Quieter."
+    if re.search(r"volume up|louder|(increase|raise|turn up) (the )?volume", t):
         run("pactl", "set-sink-volume", "@DEFAULT_SINK@", "+10%"); return "Louder."
     if re.search(r"volume down|quieter|lower (the )?volume|decrease (the )?volume", t):
         run("pactl", "set-sink-volume", "@DEFAULT_SINK@", "-10%"); return "Quieter."
@@ -230,7 +327,11 @@ def handle(text):
         (r"go back( a page)?|back page", "alt+Left", "Going back."),
         (r"go forward", "alt+Right", "Going forward."),
         (r"refresh|reload( (the )?page)?", "F5", "Refreshing."),
-        (r"(full ?screen|exit full ?screen)", "f", "Done."),
+        (r"exit full ?screen|leave full ?screen", "Escape", "Done."),
+        (r"full ?screen", "f", "Done."),
+        (r"reopen (the |that )?(last |closed )?tab|undo close tab", "ctrl+shift+t", "Tab reopened."),
+        (r"undo( that| it)?", "ctrl+z", "Undone."),
+        (r"redo( that| it)?", "ctrl+shift+z", "Redone."),
         (r"close (this |the )?window", "alt+F4", "Window closed."),
     ]
     for pat, k, reply in keymap:
@@ -242,6 +343,9 @@ def handle(text):
         if shutil.which("xdotool"):
             key("super+d"); return "Showing desktop."
         raise Failed("wmctrl or xdotool is needed to show the desktop.")
+    m = re.fullmatch(r"(?:go to|switch to|open) tab (?:number )?(\w+)", t)
+    if m and 1 <= number(m.group(1), 0) <= 9:
+        n = number(m.group(1), 0); key(f"ctrl+{n}"); return f"Tab {n}."
 
     # YouTube
     m = re.fullmatch(r"(?:play|put on|search) (.+?) on youtube", t) or \
@@ -270,6 +374,18 @@ def handle(text):
             run("loginctl", "lock-session", wait=False); return "Locking the screen."
         raise Failed("No screen locker found (install xflock4 or loginctl).")
 
+    # In a named browser: "open hotstar in chrome", "search for cricket score in brave"
+    m = re.fullmatch(rf"(?P<verb>open|launch|start|go to|search|google|look up)(?: for)? (?P<what>.+?) "
+                     rf"(?:in|on|with|using|from) {BROWSER_WORDS}", t)
+    if m and browser_name(m.group("browser")):
+        name, what = browser_name(m.group("browser")), m.group("what").strip(" .")
+        label = BROWSERS[name][2]
+        if m.group("verb") in ("search", "google", "look up"):
+            open_in(name, SEARCH_URL.format(q=urllib.parse.quote(what)))
+            return f"Searching for {what} in {label}."
+        open_in(name, site_url(what) or LUCKY_URL.format(q=urllib.parse.quote(what)))
+        return f"Opening {what} in {label}."
+
     # Web search
     m = re.fullmatch(r"(?:search|google|look up)(?: for)? (.+)", t)
     if m:
@@ -283,8 +399,15 @@ def handle(text):
         if reply is None:
             raise Failed(f"No app or website called \"{m.group(1)}\".")
         return reply
-    m = re.fullmatch(r"(?:switch to|go to|show) (.+)", t)
+    m = re.fullmatch(rf"(?:switch to|go to|show) {BROWSER_WORDS}", t)
+    if m and browser_name(m.group("browser")):
+        name = browser_name(m.group("browser"))
+        raise_window(BROWSERS[name][1])
+        return f"Switching to {BROWSERS[name][2]}."
+    m = re.fullmatch(r"(?:switch to|go to|show) (?:the |my )?(.+)", t)
     if m:
+        if not window_exists(m.group(1)):
+            raise Failed(f"No window called \"{m.group(1)}\".")
         run("wmctrl", "-a", m.group(1)); return f"Switching to {m.group(1)}."
     m = re.fullmatch(r"(?:close|quit|kill) (.+)", t)
     if m and m.group(1) not in ("it",):

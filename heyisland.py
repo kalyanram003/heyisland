@@ -5,7 +5,8 @@
   "Hey Jarvis" / "Hey Island" ... (pause) ... "pause the video"  -> also works
 
 Speech detection, the wake word and speech-to-text all run on this computer. Audio is
-never saved or sent. Sentences that do not start with the trigger are dropped without
+never saved or sent (unless you start it with HEYISLAND_RECORD=1 to collect test clips for
+tools/eval_speech.py: then each sentence is saved in ~/.config/heyisland/recordings). Sentences that do not start with the trigger are dropped without
 being logged. Only questions and selected-text requests go out, to Groq.
 """
 import atexit
@@ -34,15 +35,16 @@ import commands
 import control
 import features
 import settings
+import speech
 from brain import Brain, groq_key
-from triggers import STRONG, clean, original, trigger
+from triggers import STRONG, accurate_command, clean, maybe_trigger, original, trigger
 
 HERE = settings.HERE
 MODELS = settings.MODELS
 RATE, BLOCK = 16000, 1280                     # 80 ms blocks
 WAKE_THRESHOLD = float(os.environ.get("HEYISLAND_WAKE_THRESHOLD", "0.5"))
 ISLAND_SOCK = settings.SOCK
-
+RECORD = settings.CONF_DIR / "recordings" if os.environ.get("HEYISLAND_RECORD") == "1" else None
 
 
 def log(*a):
@@ -107,11 +109,19 @@ class HeyIsland:
     def _callback(self, indata, frames, time_info, status):
         self.audio.put(indata[:, 0].copy())
 
-    def transcribe(self, model, audio):
-        segs, _ = model.transcribe(audio.astype(np.float32) / 32768, language="en", beam_size=1,
-                                   vad_filter=False, condition_on_previous_text=False,
-                                   initial_prompt="Hey Island, open YouTube. Hey, what's the time?")
-        return " ".join(s.text for s in segs).strip()
+    def record(self, audio, quick, text, gate):
+        """HEYISLAND_RECORD=1: keep the sentence as a test clip (label = what was heard; fix it by hand)."""
+        import wave
+        RECORD.mkdir(parents=True, exist_ok=True)
+        name = time.strftime("%Y%m%d-%H%M%S") + ".wav"
+        with wave.open(str(RECORD / name), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(RATE)
+            w.writeframes(audio.astype(np.int16).tobytes())
+        labels = RECORD / "labels.json"
+        items = json.loads(labels.read_text()) if labels.exists() else []
+        items.append({"file": name, "label": text or "", "quick": quick, "gate": gate,
+                      "condition": "live", "negative": None})   # set true/false by hand
+        labels.write_text(json.dumps(items, indent=1))
 
     def run(self):
         pre = deque(maxlen=5)            # 0.4 s before speech starts
@@ -150,14 +160,22 @@ class HeyIsland:
     def process(self, audio):
         self.brain.key = groq_key()          # a key saved or removed in the app works right away
         armed = self.armed_kind if time.time() < self.armed_until else None
-        quick = self.transcribe(self.fast, audio)
-        if trigger(quick, armed) is None and armed != "strong":
+        quick = speech.transcribe(self.fast, audio, beam_size=1, vocab=False, normalize=False,
+                                  without_timestamps=False)            # as it always was: it only spots "hey"
+        if trigger(quick, armed) is None and armed != "strong" and not maybe_trigger(quick):
             log(f"ignored speech ({len(quick.split())} words)")
+            if RECORD:
+                self.record(audio, quick, "", "ignored")
             return
-        text = self.transcribe(self.accurate, audio) or quick
+        text = speech.transcribe(self.accurate, audio) or quick
+        if RECORD:
+            self.record(audio, quick, text, "passed")
         cmd, said = trigger(text, armed), text
         if cmd is None:
             cmd, said = trigger(quick, armed), quick
+            better = accurate_command(text)          # the fast model heard "hey" and the accurate one didn't:
+            if cmd and better:                       # take the words from the accurate one all the same
+                cmd, said = better, text
         log(f"heard: {text!r} -> {cmd!r}")
         if cmd is None:
             return

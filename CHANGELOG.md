@@ -11,6 +11,22 @@ What changed in each version of HeyIsland. Newest first. Versions follow [Semant
 - Voice commands to lock the screen (`lock the screen` / `lock screen`) and open Downloads (`open my downloads`).
 - Voice commands for media track info (`what's playing`) and minimizing all windows (`minimise all` / `minimize all`).
 - Voice commands to take a screenshot (`take a screenshot`) and adjust screen brightness (`brightness up`, `brightness down`).
+- "Open Hotstar in Chrome", "open YouTube in Brave", "search for … in Firefox": opens it in that browser and brings that browser to the front. "Switch to Brave" raises the browser window. Unknown sites in a named browser open the first search result.
+- More sites by name (Hotstar, Netflix, Prime Video, Instagram, X, LinkedIn, Reddit, Amazon, Flipkart, ChatGPT), and misheard names snap to them ("you tube", "hot star").
+- "Go to tab 2", "reopen tab", "undo", "exit full screen", "skip ahead two minutes", "lower the volume by 20", "set a 10 minute timer", "open documents" (and the other home folders), "open the terminal".
+- A test that every phrase the app suggests is taken as a command.
+- `tools/eval_speech.py`: measures speech recognition on recorded clips. `HEYISLAND_RECORD=1` saves what HeyIsland hears as test clips (off by default).
+
+### Changed
+- Better speech recognition of command phrases, measured with `tools/eval_speech.py` on 309 recorded clips that were not used for tuning (with and without a movie playing): 80% of phrases are transcribed exactly (was 65%), with less than half the word errors (13.8%, was 31.0%), at about the same speed. The accurate pass uses beam search, a prompt and hotwords with the names HeyIsland knows. The prompt no longer has "Hey, what's the time?" in it, which Whisper could write back on TV noise. Movie talk is transcribed more fully (19 of 60 movie-only clips came out starting with a command word, was 13), which only matters in the few seconds after "Hey Jarvis".
+- A bare "Hey! What?" (heard in a film) is no longer taken as a question.
+- A misheard "hey" ("A, open YouTube", "They open Hotstar") no longer drops the command before the accurate model hears it.
+- Common mishearings of short commands are corrected ("boss" → pause, "next step" → next tab), and Whisper's repeats ("Mute Mute") are removed.
+
+### Fixed
+- "Hey, shut down Jarvis", "hey, weather in Delhi", "hey, lock the screen", "hey, minimise all", "hey, take a screenshot" and "hey, brightness up/down" (all suggested in the app) were ignored after "hey".
+- "Switch to …" / "go to …" said "Switching to …" even when no such window was open. It now says so.
+- Ubuntu (GNOME, Wayland): no more `gtk_widget_get_scale_factor: assertion 'GTK_IS_WIDGET (widget)' failed` every few seconds. The tray icon now uses AppIndicator there (`sudo apt install gir1.2-ayatanaappindicator3-0.1`), and none when the desktop has no tray.
 
 ## 0.3.0 (17 December 2026)
 
