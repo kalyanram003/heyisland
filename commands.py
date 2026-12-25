@@ -59,18 +59,21 @@ APPS = {"terminal": "x-terminal-emulator", "files": "xdg-open ~", "vs code": "co
 FOLDERS = {"downloads": "~/Downloads", "documents": "~/Documents", "pictures": "~/Pictures", "music": "~/Music",
            "videos": "~/Videos", "desktop": "~/Desktop", "home": "~", "home folder": "~"}
 BROWSER = ["xdg-open"]
+LIKE_KEY = ""
 SEARCH_URL = "https://duckduckgo.com/?q={q}"
 
 
 def configure(cfg):
     """Apply [sites], [apps] and [browser] from config.toml."""
-    global BROWSER, SEARCH_URL
+    global BROWSER, SEARCH_URL, LIKE_KEY
     SITES.update({k.lower(): v for k, v in cfg.get("sites", {}).items()})
     APPS.update({k.lower(): v for k, v in cfg.get("apps", {}).items()})
     cmd = cfg.get("browser", {}).get("command")
     if cmd:
         BROWSER = cmd.split()
     SEARCH_URL = cfg.get("browser", {}).get("search_url", SEARCH_URL)
+    like_key = cfg.get("browser", {}).get("like_key", "")
+    LIKE_KEY = like_key.strip() if isinstance(like_key, str) else ""
 
 
 try:
@@ -460,6 +463,14 @@ def handle(text):
         return "Screenshot saved to Pictures."
 
     # Scrolling and browser keys (act on the focused window)
+    if t == "like this video":
+        if not LIKE_KEY:
+            raise Failed("Set like_key in [browser] in config.toml to your browser extension's Like shortcut.")
+        if not shutil.which("xdotool"):
+            raise Failed("xdotool is not installed.")
+        key(LIKE_KEY)
+        return "Like shortcut sent."
+
     if re.search(r"scroll (to (the )?)?top", t):
         key("Home"); return "Top."
     if re.search(r"scroll (to (the )?)?bottom", t):

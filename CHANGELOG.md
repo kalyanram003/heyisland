@@ -5,6 +5,7 @@ What changed in each version of HeyIsland. Newest first. Versions follow [Semant
 ## Unreleased
 
 ### Added
+- Voice command `like this video` sends a configured browser extension shortcut (`[browser].like_key`).
 - A text REPL to try phrases without a microphone: `python repl.py` (dry run by default, `--live` to really run them) or `heyisland.py --repl`.
 - A clipboard history pop-up: `show my clipboard` (or `what did i copy`, `open my clipboard`) opens a list above the clock. Click an item, or type to filter and press Enter, and it is pasted into the window you were in (with Ctrl+Shift+V in terminals). Esc or clicking elsewhere closes it.
 - A demo GIF at the top of the README, and a 1-minute film attached to the 0.3.0 release.

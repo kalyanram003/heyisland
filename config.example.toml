@@ -34,6 +34,7 @@ vision = "qwen/qwen3.8-27b"             # "what's on my screen"; needs a model t
 [browser]
 command = "brave-browser"       # or "google-chrome", "firefox", "chromium"
 search_url = "https://duckduckgo.com/?q={q}"   # "hey, search for ..." uses this
+like_key = ""   # Browser extension's YouTube Like shortcut in xdotool syntax (empty = disabled)
 
 # "hey, open <name>" opens these. Any "something.com" works without being listed.
 [sites]

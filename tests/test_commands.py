@@ -20,6 +20,42 @@ def test_instant_commands(calls, said, reply, action):
     assert calls[0] == action
 
 
+def test_like_video(calls, monkeypatch):
+    from triggers import trigger
+
+    monkeypatch.setattr(commands, "LIKE_KEY", "")
+    monkeypatch.setattr(commands.shutil, "which", lambda name: "/usr/bin/xdotool" if name == "xdotool" else None)
+    commands.configure({"browser": {"like_key": "ctrl+shift+y"}})
+    phrase = trigger("Hey, like this video!", None)
+    assert phrase == "like this video"
+    assert commands.handle(phrase) == "Like shortcut sent."
+    assert calls == [("key", "ctrl+shift+y")]
+
+
+@pytest.mark.parametrize("cfg", [{}, {"browser": {"like_key": ""}}, {"browser": {"like_key": "  "}}, {"browser": {"like_key": 42}}])
+def test_like_video_without_shortcut(calls, monkeypatch, cfg):
+    monkeypatch.setattr(commands, "LIKE_KEY", "ctrl+shift+y")
+    commands.configure(cfg)
+    with pytest.raises(commands.Failed, match="Set like_key"):
+        commands.handle("like this video")
+    assert calls == []
+
+
+def test_like_video_conversational_phrase_is_ignored():
+    from triggers import trigger
+
+    assert trigger("Hey, like this video or not?", None) is None
+    assert trigger("Hey, like I was saying", None) is None
+
+
+def test_like_video_missing_xdotool(calls, monkeypatch):
+    monkeypatch.setattr(commands, "LIKE_KEY", "ctrl+shift+y")
+    monkeypatch.setattr(commands.shutil, "which", lambda name: None)
+    with pytest.raises(commands.Failed, match="xdotool"):
+        commands.handle("like this video")
+    assert calls == []
+
+
 def test_open_known_site(calls):
     assert commands.handle("open youtube") == "Opening youtube."
     assert calls == [("browser", "https://www.youtube.com")]

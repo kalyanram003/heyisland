@@ -16,10 +16,10 @@ FEATURES = [
     {"id": "browser", "name": "Browser and YouTube", "icon": "web-browser-symbolic", "needs": "offline",
      "what": "Open sites in any browser, search, move around and close tabs, zoom, bookmark, find on the page, "
              "play any song or video on YouTube and download videos. Add \"in Chrome\" or \"in Brave\" to use "
-             "that browser.",
+             "that browser. To like a video, focus the browser and set like_key in [browser] to an extension's Like shortcut.",
      "say": ["open YouTube", "open YouTube in Brave", "play lofi music", "search for weather in Hyderabad", "scroll down", "new tab",
              "close the current tab", "switch to the next tab in Chrome", "go back", "zoom in",
-             "find pricing on this page", "download this video"],
+             "find pricing on this page", "download this video", "like this video"],
      "setup": "sites"},
     {"id": "apps", "name": "Apps and windows", "icon": "applications-system-symbolic", "needs": "offline",
      "what": "Open, switch to, minimise, maximise, restore, snap and close apps by name (or the window in front), "
